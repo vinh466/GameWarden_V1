@@ -191,6 +191,7 @@ public static class AccessServices
     public static WebApplication UseGameWardenAuthentication(this WebApplication app)
     {
         app.UseAuthentication();
+        app.UseMiddleware<PanelPermissionMiddleware>();
         // Inside the audit middleware: permission/mode denials and the 401/429 answers below are recorded too.
         app.UseMiddleware<AgentAuditMiddleware>();
         app.UseMiddleware<AgentPermissionMiddleware>();
@@ -248,6 +249,18 @@ public static class AccessServices
 
     public static SessionInfo Session(HttpContext http, Data.UserRecord user) =>
         new(user.UserName, user.IsOwner, http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http).RequestToken!);
+
+    /// <summary>The signed-in panel account, or null for an Agent, the CLI or an anonymous request.</summary>
+    public static async Task<Data.UserRecord?> CurrentUserAsync(HttpContext http, Accounts accounts, CancellationToken cancellationToken) =>
+        http.User.Identity?.AuthenticationType == PanelScheme
+        && http.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } id
+            ? await accounts.FindAsync(id, cancellationToken)
+            : null;
+
+    /// <summary>The CLI is the local Administrator's break-glass path; a panel Owner is the other root.</summary>
+    public static async Task<bool> IsOwnerAsync(HttpContext http, Accounts accounts, CancellationToken cancellationToken) =>
+        http.User.Identity?.AuthenticationType == CliScheme
+        || await CurrentUserAsync(http, accounts, cancellationToken) is { IsOwner: true };
 
     /// <summary>Ends sessions whose password changed since (sign-out everywhere) or that are older than 30 days.</summary>
     private static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)

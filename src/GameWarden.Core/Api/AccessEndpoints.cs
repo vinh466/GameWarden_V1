@@ -132,8 +132,6 @@ public static class AccessEndpoints
         }).RequireAuthorization(AccessServices.CliPolicy).ExcludeFromDescription();
     }
 
-    private static async Task<Data.UserRecord?> CurrentUserAsync(HttpContext http, Accounts accounts, CancellationToken cancellationToken) =>
-        http.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } id && http.User.Identity?.AuthenticationType == AccessServices.PanelScheme
-            ? await accounts.FindAsync(id, cancellationToken)
-            : null;
+    private static Task<Data.UserRecord?> CurrentUserAsync(HttpContext http, Accounts accounts, CancellationToken cancellationToken) =>
+        AccessServices.CurrentUserAsync(http, accounts, cancellationToken);
 }

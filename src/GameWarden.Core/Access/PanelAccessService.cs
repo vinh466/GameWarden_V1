@@ -41,4 +41,27 @@ public sealed class PanelAccessService(IDbContextFactory<GameWardenDb> db)
 
         return (await PermissionsAsync(user, instanceId, cancellationToken)).Contains(permission);
     }
+
+    public Task<bool> CanViewAsync(UserRecord user, string instanceId, CancellationToken cancellationToken) =>
+        HasAsync(user, PanelPermissions.InstanceView, instanceId, cancellationToken);
+
+    /// <summary>The subset of <paramref name="instanceIds"/> whose Overview the user may see, for the list endpoints.</summary>
+    public Task<IReadOnlySet<string>> VisibleInstanceIdsAsync(
+        UserRecord user, IEnumerable<string> instanceIds, CancellationToken cancellationToken) =>
+        VisibleInstanceIdsAsync(user, instanceIds, PanelPermissions.InstanceView, cancellationToken);
+
+    /// <summary>The subset of <paramref name="instanceIds"/> on which the user has <paramref name="permission"/>.</summary>
+    public async Task<IReadOnlySet<string>> VisibleInstanceIdsAsync(
+        UserRecord user, IEnumerable<string> instanceIds, string permission, CancellationToken cancellationToken)
+    {
+        var ids = instanceIds.ToHashSet(StringComparer.Ordinal);
+        if (user.IsOwner)
+        {
+            return ids;
+        }
+
+        var bindings = await BindingsAsync(user.Id, cancellationToken);
+        return ids.Where(id => PanelRoleCatalog.Effective(bindings, id).Contains(permission))
+            .ToHashSet(StringComparer.Ordinal);
+    }
 }

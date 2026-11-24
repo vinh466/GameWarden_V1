@@ -28,6 +28,9 @@ public sealed record AdapterDefinition
 
     public AdapterStop? Stop { get; init; }
 
+    /// <summary>Console capabilities (04 §3): whether the panel may send stdin/RCON, and the Operator allowlist.</summary>
+    public AdapterConsole? Console { get; init; }
+
     public AdapterBackup? Backup { get; init; }
 
     public AdapterResources? Resources { get; init; }
@@ -114,6 +117,9 @@ public sealed record AdapterFile(
     string? Section = null,
     string? Field = null,
     IReadOnlyDictionary<string, string>? Fixed = null);
+
+/// <summary>Console permissions from <c>console</c> in <c>adapter.json</c>; an entry ending in <c>*</c> is a prefix.</summary>
+public sealed record AdapterConsole(bool Stdin = false, bool Rcon = false, IReadOnlyList<string>? OperatorAllowlist = null);
 
 public sealed record AdapterBackup(IReadOnlyList<string> Paths, string Mode);
 
