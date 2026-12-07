@@ -1,8 +1,9 @@
 # 23 · Users, roles and access: options for M6
 
 **Status: research and proposal by the agent on 2026-11-23; the direction is accepted in
-[ADR-0036](../decisions/0036-users-roles-and-per-server-access.md) (2026-11-24), and Phase 0a is built (#108). The
-panel still has exactly one account, the Owner; the phases in §9 are the implementation plan.** The accepted base is
+[ADR-0036](../decisions/0036-users-roles-and-per-server-access.md) (2026-11-24). Phase 0a is built (#108) and Phase
+0b is built (#112). The panel still has exactly one account, the Owner; the phases in §9 are the
+implementation plan.** The accepted base is
 [ADR-0006](../decisions/0006-rbac-with-separate-owner.md) and the permission list in
 [06 §5](06-security-and-access.md#5-authorization); this page researched how to deliver it and proposes the shape
 for M6. The questions the Owner still owns are in §10.
@@ -15,15 +16,16 @@ registry with a test that every endpoint declares a permission. The panel adds *
 
 **Not built yet:**
 
-- User accounts other than the Owner, invites, the Users & Access screen and the per-server Access tab. Phase 0a
-  adds the `role_bindings` table and the permission service, but no API or UI writes a binding yet.
-- Endpoint enforcement: the API names permissions in [05](05-api.md), and Phase 0a resolves a user's effective
-  permissions, but every endpoint still accepts any signed-in user (Phase 0b adds the per-endpoint checks).
+- User accounts other than the Owner, invites, the Users & Access screen and the per-server Access tab. Phases 0a
+  and 0b add the `role_bindings` table, the permission service and the endpoint checks, but no API or UI writes a
+  binding yet.
 - Player-facing capabilities (player roster, connect info, request restart) and audit actors with a user id.
   Disabling a user and demoting an Owner already end the session on the next request.
+- **Realtime filtering:** `/hubs/events` still sends every instance and job event to every signed-in connection;
+  a per-user filter belongs with the role-aware UI (Phase 2). Until then, only the Owner has a panel session.
 - The permission catalog predates the game integrations and backups. [ADR-0036](../decisions/0036-users-roles-and-per-server-access.md)
-  adds the missing player/admin permissions and keeps `instance.delete` Owner-only until backups exist; the
-  endpoint checks that use them are Phase 0b.
+  adds the missing player/admin permissions and keeps `instance.delete` Owner-only until backups exist; the endpoint
+  checks that use them are built in Phase 0b.
 
 ## 1. What exists today
 
@@ -498,7 +500,7 @@ at 1280/390 in light and dark.
 **Done when:** the role matrix and binding scopes have unit tests; a disabled user and a demoted Owner are refused
 on the next request; the last Owner cannot be demoted or disabled.
 
-### Phase 0b — endpoint enforcement (S/M)
+### Phase 0b — endpoint enforcement (S/M) — built 2026-11-24 (#112)
 
 - Per-endpoint permissions, instance-scope resolution, a coverage test that fails on an undeclared endpoint, list
   filtering for `GET /instances`, `/jobs` and `/activity`, and 404/403 behavior.

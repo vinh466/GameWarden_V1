@@ -313,7 +313,23 @@ public static class ApiEndpoints
     {
         var instances = api.MapGroup("/instances").WithTags("Instances");
 
-        instances.MapGet("", (Supervisor supervisor) => TypedResults.Ok(supervisor.List())).WithName("listInstances");
+        instances.MapGet("", async (
+                Supervisor supervisor, HttpContext http, Accounts accounts, PanelAccessService access, CancellationToken cancellationToken) =>
+        {
+            var all = supervisor.List();
+            if (http.User.Identity?.AuthenticationType == AccessServices.CliScheme)
+            {
+                return Results.Ok(all);
+            }
+
+            if (await AccessServices.CurrentUserAsync(http, accounts, cancellationToken) is not { } user)
+            {
+                return Results.Unauthorized();
+            }
+
+            var visible = await access.VisibleInstanceIdsAsync(user, all.Select(instance => instance.Id), cancellationToken);
+            return Results.Ok(all.Where(instance => visible.Contains(instance.Id)).ToList());
+        }).WithName("listInstances").Produces<List<InstanceSnapshot>>();
 
         instances.MapGet("/{id}", (string id, Supervisor supervisor) =>
             supervisor.Find(id) is { } actor ? Results.Ok(actor.Snapshot) : NotFound(id))
@@ -352,18 +368,59 @@ public static class ApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        instances.MapPost("/{id}/start", (string id, bool? force, Supervisor supervisor) =>
-            Command(supervisor, id, actor => actor.StartAsync(force == true))).WithName("startInstance").WithCommandResponses()
+        instances.MapPost("/{id}/start", async (string id, bool? force, HttpContext http, Supervisor supervisor, Accounts accounts, CancellationToken cancellationToken) =>
+        {
+            if (force == true && !await AccessServices.IsOwnerAsync(http, accounts, cancellationToken))
+            {
+                return Forbidden();
+            }
+
+            return await Command(supervisor, id, actor => actor.StartAsync(force == true));
+        }).WithName("startInstance").WithCommandResponses()
             .RecordsActivity("Start requested.");
-        instances.MapPost("/{id}/stop", (string id, bool? force, Supervisor supervisor) =>
-            Command(supervisor, id, actor => actor.StopAsync(force == true))).WithName("stopInstance").WithCommandResponses()
+        instances.MapPost("/{id}/stop", async (string id, bool? force, HttpContext http, Supervisor supervisor, Accounts accounts, CancellationToken cancellationToken) =>
+        {
+            if (force == true && !await AccessServices.IsOwnerAsync(http, accounts, cancellationToken))
+            {
+                return Forbidden();
+            }
+
+            return await Command(supervisor, id, actor => actor.StopAsync(force == true));
+        }).WithName("stopInstance").WithCommandResponses()
             .RecordsActivity("Stop requested.");
-        instances.MapPost("/{id}/restart", (string id, bool? force, Supervisor supervisor) =>
-            Command(supervisor, id, actor => actor.RestartAsync(force == true))).WithName("restartInstance").WithCommandResponses()
+        instances.MapPost("/{id}/restart", async (string id, bool? force, HttpContext http, Supervisor supervisor, Accounts accounts, CancellationToken cancellationToken) =>
+        {
+            if (force == true && !await AccessServices.IsOwnerAsync(http, accounts, cancellationToken))
+            {
+                return Forbidden();
+            }
+
+            return await Command(supervisor, id, actor => actor.RestartAsync(force == true));
+        }).WithName("restartInstance").WithCommandResponses()
             .RecordsActivity("Restart requested.");
         // The command text stays out of the feed: it may carry a password (e.g. an admin login).
-        instances.MapPost("/{id}/console", (string id, ConsoleCommand body, Supervisor supervisor) =>
-            Command(supervisor, id, actor => actor.SendConsoleAsync(body.Command))).WithName("sendConsoleCommand").WithCommandResponses()
+        instances.MapPost("/{id}/console", async (
+                string id, ConsoleCommand body, HttpContext http, Accounts accounts, PanelAccessService access,
+                Supervisor supervisor, AdapterCatalog catalog, CancellationToken cancellationToken) =>
+        {
+            if (await AccessServices.IsOwnerAsync(http, accounts, cancellationToken))
+            {
+                return await Command(supervisor, id, actor => actor.SendConsoleAsync(body.Command));
+            }
+
+            if (await AccessServices.CurrentUserAsync(http, accounts, cancellationToken) is not { } user)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (!await access.HasAsync(user, PanelPermissions.InstanceConsoleWriteAny, id, cancellationToken)
+                && !AllowsConsoleCommand(catalog.Find(supervisor.Find(id)?.Snapshot.AdapterId ?? string.Empty)?.Console, body.Command))
+            {
+                return Forbidden();
+            }
+
+            return await Command(supervisor, id, actor => actor.SendConsoleAsync(body.Command));
+        }).WithName("sendConsoleCommand").WithCommandResponses()
             .RecordsActivity("Console command sent.");
 
         instances.MapGet("/{id}/console", async (string id, int? tail, Supervisor supervisor) =>
@@ -613,9 +670,40 @@ public static class ApiEndpoints
     {
         var jobs = api.MapGroup("/jobs").WithTags("Jobs");
 
-        jobs.MapGet("", async (string? instanceId, JobService service, CancellationToken cancellationToken) =>
-            TypedResults.Ok((await service.ListAsync(instanceId, cancellationToken)).Select(JobInfo.From).ToList()))
-            .WithName("listJobs");
+        jobs.MapGet("", async (
+                string? instanceId, JobService service, HttpContext http, Accounts accounts, PanelAccessService access, CancellationToken cancellationToken) =>
+        {
+            var all = await service.ListAsync(instanceId, cancellationToken);
+            if (http.User.Identity?.AuthenticationType == AccessServices.CliScheme)
+            {
+                return Results.Ok(all.Select(JobInfo.From).ToList());
+            }
+
+            if (await AccessServices.CurrentUserAsync(http, accounts, cancellationToken) is not { } user)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (instanceId is not null)
+            {
+                if (!await access.CanViewAsync(user, instanceId, cancellationToken))
+                {
+                    return NotFound(instanceId);
+                }
+
+                if (!await access.HasAsync(user, PanelPermissions.InstanceDetailsRead, instanceId, cancellationToken))
+                {
+                    return Forbidden();
+                }
+            }
+
+            var visible = await access.VisibleInstanceIdsAsync(
+                user,
+                all.Where(job => job.InstanceId is not null).Select(job => job.InstanceId!),
+                PanelPermissions.InstanceDetailsRead,
+                cancellationToken);
+            return Results.Ok(all.Where(job => job.InstanceId is { } id && visible.Contains(id)).Select(JobInfo.From).ToList());
+        }).WithName("listJobs").Produces<List<JobInfo>>();
 
         jobs.MapGet("/{jobId}", async (string jobId, JobService service, CancellationToken cancellationToken) =>
             await service.FindAsync(jobId, cancellationToken) is { } job
@@ -629,9 +717,44 @@ public static class ApiEndpoints
                 : Results.Ok(new JobLogTail(JobLog.Tail(options.Value.JobLogsPath, jobId, Math.Clamp(tail ?? 200, 1, 5000)))))
             .WithName("getJobLog").Produces<JobLogTail>().ProducesProblem(StatusCodes.Status404NotFound);
 
-        api.MapGet("/activity", async (string? instanceId, long? before, int? limit, ActivityLog activity, CancellationToken cancellationToken) =>
-            TypedResults.Ok((await activity.ListAsync(instanceId, before, limit ?? 50, cancellationToken)).Select(ActivityItem.From).ToList()))
-            .WithName("listActivity").WithTags("Activity");
+        api.MapGet("/activity", async (
+                string? instanceId,
+                long? before,
+                int? limit,
+                ActivityLog activity,
+                HttpContext http,
+                Accounts accounts,
+                PanelAccessService access,
+                CancellationToken cancellationToken) =>
+        {
+            var rows = await activity.ListAsync(instanceId, before, limit ?? 50, cancellationToken);
+            if (http.User.Identity?.AuthenticationType == AccessServices.CliScheme)
+            {
+                return Results.Ok(rows.Select(ActivityItem.From).ToList());
+            }
+
+            if (await AccessServices.CurrentUserAsync(http, accounts, cancellationToken) is not { } user)
+            {
+                return Results.Unauthorized();
+            }
+
+            if (instanceId is not null)
+            {
+                if (!await access.CanViewAsync(user, instanceId, cancellationToken))
+                {
+                    return NotFound(instanceId);
+                }
+
+                return Results.Ok(rows.Select(ActivityItem.From).ToList());
+            }
+
+            var visible = await access.VisibleInstanceIdsAsync(
+                user, rows.Where(row => row.InstanceId is not null).Select(row => row.InstanceId!), cancellationToken);
+            return Results.Ok(rows
+                .Where(row => row.InstanceId is { } id && visible.Contains(id))
+                .Select(ActivityItem.From)
+                .ToList());
+        }).WithName("listActivity").WithTags("Activity").Produces<List<ActivityItem>>();
     }
 
     /// <summary>A successful command becomes an activity line with the user who sent it (docs/11 §13).</summary>
@@ -696,6 +819,29 @@ public static class ApiEndpoints
     };
 
     private static IResult NotFound(string id) => ApiProblems.Create(StatusCodes.Status404NotFound, "not_found", $"No instance '{id}'.");
+
+    private static IResult Forbidden() => ApiProblems.Create(StatusCodes.Status403Forbidden, "forbidden", "Not allowed.");
+
+    /// <summary>
+    /// An Operator may send only the adapter's allowlisted stdin commands; an Owner or <c>console.writeAny</c> bypasses
+    /// this. Matching is case-insensitive; an entry ending in <c>*</c> matches a prefix.
+    /// </summary>
+    private static bool AllowsConsoleCommand(AdapterConsole? console, string command)
+    {
+        if (console is not { Stdin: true } || console.OperatorAllowlist is not { Count: > 0 } allowlist)
+        {
+            return false;
+        }
+
+        var text = command.Trim();
+        return allowlist.Any(entry =>
+        {
+            var allowed = entry.Trim();
+            return allowed.EndsWith('*')
+                ? text.StartsWith(allowed[..^1].TrimEnd(), StringComparison.OrdinalIgnoreCase)
+                : text.Equals(allowed, StringComparison.OrdinalIgnoreCase);
+        });
+    }
 
     private static IResult JobNotFound(string jobId) => ApiProblems.Create(StatusCodes.Status404NotFound, "not_found", $"No job '{jobId}'.");
 }
