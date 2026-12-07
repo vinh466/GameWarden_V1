@@ -95,7 +95,7 @@ Mitigations:
 permissions (`instance.players.*`, `instance.admins.manage`, `instance.announce`, `instance.save`,
 `instance.restart.request`) join the catalog in [23 §5.2](23-users-and-roles.md#52-permission-catalog). The code's
 `PanelRoleCatalog` is the implemented matrix from Phase 0a (#108); the endpoint checks that use it are built in
-Phase 0b (#PR-PLACEHOLDER).
+Phase 0b (#112).
 
 ### 5.3 Rules
 

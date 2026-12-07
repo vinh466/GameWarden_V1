@@ -2,7 +2,7 @@
 
 **Status: research and proposal by the agent on 2026-11-23; the direction is accepted in
 [ADR-0036](../decisions/0036-users-roles-and-per-server-access.md) (2026-11-24). Phase 0a is built (#108) and Phase
-0b is built (#PR-PLACEHOLDER). The panel still has exactly one account, the Owner; the phases in §9 are the
+0b is built (#112). The panel still has exactly one account, the Owner; the phases in §9 are the
 implementation plan.** The accepted base is
 [ADR-0006](../decisions/0006-rbac-with-separate-owner.md) and the permission list in
 [06 §5](06-security-and-access.md#5-authorization); this page researched how to deliver it and proposes the shape
@@ -500,7 +500,7 @@ at 1280/390 in light and dark.
 **Done when:** the role matrix and binding scopes have unit tests; a disabled user and a demoted Owner are refused
 on the next request; the last Owner cannot be demoted or disabled.
 
-### Phase 0b — endpoint enforcement (S/M) — built 2026-11-24 (#PR-PLACEHOLDER)
+### Phase 0b — endpoint enforcement (S/M) — built 2026-11-24 (#112)
 
 - Per-endpoint permissions, instance-scope resolution, a coverage test that fails on an undeclared endpoint, list
   filtering for `GET /instances`, `/jobs` and `/activity`, and 404/403 behavior.
